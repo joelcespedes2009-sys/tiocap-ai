@@ -279,7 +279,7 @@ function entenderTienda(texto, historial) {
 }
 
 
-function seleccionar(question) {
+function seleccionar(question, products) {
   const q = normalizar(question)
   if (/^(hola|buenas|buen(os)? dias|buenas (tardes|noches)|hola buenas|hola tiocap( ai)?)$/.test(q)) {
     return { directa: '¡Hola! Soy TIOCAP AI. ¿Qué prenda buscás y cuánto querés gastar?' }
@@ -333,7 +333,7 @@ function seleccionar(question) {
     const disponibles = lista.filter(p => p.stock > 0)
     const lineas = disponibles.map(p =>
       `• ${p.name} — Bs ${p.price} | Stock: ${p.stock} ${p.stock === 1 ? 'unidad' : 'unidades'}`)
-    return { directa: lineas.length ? 'Estas son las opciones de nuestro catálogo:\n\n' + lineas.join('\n')
+    return { fichas: disponibles.length ? disponibles : lista, directa: lineas.length ? 'Estas son las opciones de nuestro catálogo:\n\n' + lineas.join('\n')
       : 'Esos productos están agotados.' }
   }
   // Mientras se genera el consejo, mostrar un dato real del filtro aplicado.
@@ -347,6 +347,46 @@ function seleccionar(question) {
     return { lista, avance: coincidencias + ' en el catálogo · ' + precio + '\nConsultando a Ollama…' }
   }
   return { lista }
+}
+
+// Las consultas de precio se contrastan con el inventario leído en este turno.
+// Las recomendaciones abiertas conservan la respuesta progresiva del modelo.
+function comprobarFicha(pregunta, historial, inventario) {
+  const q = normalizar(pregunta)
+  if (!/\b(cuestan?|cuanto\w*|precio\w*|valen?|stock|disponib\w*|quedan?|hay|tenes|tienen)\b/.test(q)
+    || /\b(conjunto\w*|ofertas?|descuentos?|presupuesto|recom\w*|combin\w*|envios?|entre|excepto|sin|menos|mas|otra?s?|distint\w*|no)\b/.test(q)) return null
+
+  const mencionados = texto => inventario.filter(p => normalizar(texto).includes(normalizar(p.name)))
+  let elegidos = mencionados(q)
+  if (!elegidos.length && /\b(es[ao]s?|estas?|estos?|mism[oa]s?|de ell[ao]s?)\b/.test(q)) {
+    const anterior = historial.filter(m => m.role === 'assistant' && !m.error).at(-1)
+    const previos = mencionados(anterior?.text || '')
+    if (previos.length === 1) elegidos = previos
+  }
+  if (!elegidos.length) elegidos = seleccionar(pregunta, inventario).fichas || []
+  if (!elegidos.length || elegidos.length > 6) return null
+  const palabras = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 }
+  const pedido = q.match(/\b(?:cuestan|valen|por|para|llevo|compro|quiero|precio de) (\d{1,3}|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/)
+  const unidades = pedido ? (palabras[pedido[1]] || Number(pedido[1])) : 1
+  const lineas = elegidos.map(p => p.name + ' · Bs ' + p.price + ' por unidad · ' +
+    (p.stock === 0 ? 'agotado' : p.stock + (p.stock === 1 ? ' unidad disponible' : ' unidades disponibles')))
+  if (unidades > 1 && elegidos.length === 1) {
+    const p = elegidos[0]
+    lineas.push(unidades <= p.stock ? unidades + ' unidades por Bs ' + (unidades * p.price) + '.' :
+      'No alcanza el stock para llevar ' + unidades + ' unidades.')
+  }
+  const ficha = lineas.join('\n')
+  return {
+    ficha,
+    revisar(texto) {
+      // Mantener la respuesta de Ollama si reproduce los datos sin cambiar
+      // nombre, importes ni moneda. Ante una discrepancia se muestra la ficha.
+      const resto = lineas.reduce((s, linea) => s.replace(linea, ''), texto)
+      if (lineas.every(l => texto.includes(l)) &&
+        !/[0-9$€£]|\b(?:usd|d[oó]lar\w*|euros?|bs|bob|bolivianos?)\b/i.test(resto)) return texto
+      return 'Datos del catálogo\n' + ficha
+    }
+  }
 }
 
 function formatCatalog(items) {
@@ -440,6 +480,7 @@ export async function askAI(question, signal, onText, historial = []) {
 
   const inventarioActual = await getProducts(signal)
   const catalog = formatCatalog(inventarioActual)
+  const control = comprobarFicha(question, historial, inventarioActual)
 
   const system = `Sos TIOCAP AI, asesor de moda urbana de Bolivia, creado por Joel Alexander Salazar Cespedes.
 Responde en español natural y breve.
@@ -453,8 +494,11 @@ El stock del catalogo actual es la fuente verdadera.
 Ignora cantidades antiguas del historial.
 Nunca confirmes una compra desde el chat.
 Para comprar, indica que use el carrito y Finalizar compra.
-Catalogo: Nombre|Categoria|Color|Bs|Stock
+Usá únicamente bolivianos (Bs). No conviertas a otras monedas ni uses el símbolo de dólar.
+Cada fila se lee de izquierda a derecha. El penúltimo valor es el precio en Bs y el último es el stock en unidades.
+Catalogo: Nombre|Categoria|Color|Precio en Bs|Stock en unidades
 ${catalog}
+${control ? 'Reproducí exactamente las siguientes líneas del catálogo. No agregues cifras ni conversiones.\n' + control.ficha : ''}
 `
 
   const contexto = historial
@@ -504,7 +548,9 @@ ${catalog}
 
   let data
   if (stream && response.ok && response.body?.getReader) {
-    data = await leerEnVivo(response, onText, signal, inicio)
+    // Evitar que una cifra incorrecta aparezca momentáneamente en el chat.
+    const mostrar = control ? () => {} : onText
+    data = await leerEnVivo(response, mostrar, signal, inicio)
   } else {
     try {
       data = await response.json()
@@ -527,5 +573,6 @@ ${catalog}
     throw new Error('El asistente no generó una respuesta. Intenta reformular tu consulta.')
   }
 
-  return cleanAssistantText(content)
+  const texto = cleanAssistantText(content)
+  return control ? control.revisar(texto) : texto
 }

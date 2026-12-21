@@ -44,9 +44,25 @@ function presupuestoDe(texto) {
   return /\bmenos de\b/.test(plano) ? centavos - 1 : centavos
 }
 
-function sugerirCompra(question, q, tipos, colores, porNombre, consejo, faltante) {
+function sugerirCompra(question, q, tipos, colores, porNombre, consejo, faltante, products, historial = []) {
   const conjunto = /\b(conjuntos?|outfits?|looks?|combos?|combinacion(?:es)?|atuendos?)\b/.test(q)
-  const limite = presupuestoDe(question)
+  const alternativa = /\b(otr[oa]s?|diferente|distint[oa]s?|alternativa)\b/.test(q)
+  let limite = presupuestoDe(question)
+
+  if (alternativa && limite === null) {
+    for (const m of [...historial].reverse()) {
+      if (m.role !== 'user') continue
+      const anterior = presupuestoDe(m.text)
+      if (anterior !== null && Number.isFinite(anterior)) {
+        limite = anterior
+        break
+      }
+    }
+  }
+
+  const anteriores = alternativa
+    ? historial.filter(m => m.role === 'assistant' && !m.error)
+    : []
   const presupuesto = limite !== null
   const solicita = consejo || /\b(armame|arma|dame|sugerencia\w*|compr\w*|puedo llevar\w*)\b/.test(q)
   if (!conjunto && !(presupuesto && solicita)) return null
@@ -114,6 +130,9 @@ function sugerirCompra(question, q, tipos, colores, porNombre, consejo, faltante
       if (colores.length === 1 && !Object.keys(coloresFijos).length &&
         !prendas.every(p => colorDe(p) === normalizar(colores[0]))) continue
       const total = prendas.reduce((suma, p) => suma + precio(p), 0)
+      if (anteriores.some(m =>
+        prendas.every(p => normalizar(m.text).includes(normalizar(p.name)))
+      )) continue
       minimo = Math.min(minimo, total)
       if (presupuesto && total > limite) continue
       // Con límite respetamos el orden de la tienda. Sin él preferimos la opción económica.
@@ -279,7 +298,7 @@ function entenderTienda(texto, historial) {
 }
 
 
-function seleccionar(question) {
+function seleccionar(question, products, historial = []) {
   const q = normalizar(question)
   if (/^(hola|buenas|buen(os)? dias|buenas (tardes|noches)|hola buenas|hola tiocap( ai)?)$/.test(q)) {
     return { directa: '¡Hola! Soy TIOCAP AI. ¿Qué prenda buscás y cuánto querés gastar?' }
@@ -306,7 +325,7 @@ function seleccionar(question) {
   const complejo = /\b(salvo|excepto|sin|menos|entre|mayor|menor|mas de|mas car\w*|mas barat\w*|mas economic\w*|no|ni|otr\w*|distint\w*|diferente|evita\w*|tallas?|descuento\w*|ofertas?|envios?|por que|cuanto pag\w*|con que|para usar con|material\w*|algodon|deportiv\w*|urban\w*|reserv\w*)\b/.test(frase)
   const faltante = /\b(amarill[oa]s?|rosad[oa]s?|rosas?|morad[oa]s?|violetas?|marron(es)?|naranjas?|celestes?|cafes?|lilas?|fucsias?)\b/.test(q)
   const pideLista = /\b(cuesta\w*|cuanto\w*|precio\w*|valen?|tien\w*|tene\w*|hay|disponib\w*|quedan?|stock|muestr\w*|mostra\w*|list\w*|venden?|cuales)\b/.test(q)
-  const sugerencia = sugerirCompra(question, q, tipos, colores, porNombre, consejo, faltante)
+  const sugerencia = sugerirCompra(question, q, tipos, colores, porNombre, consejo, faltante, products, historial)
   if (sugerencia) return { directa: sugerencia }
   const acotado = tipos.length || colores.length || porNombre.length
   const simple = !complejo && !conjunto && !faltante
@@ -439,7 +458,14 @@ export async function askAI(question, signal, onText, historial = []) {
   const stream = typeof onText === 'function'
 
   const inventarioActual = await getProducts(signal)
-  const catalog = formatCatalog(inventarioActual)
+  const entendido = entenderTienda(question, historial)
+  if (entendido.ayuda) return entendido.ayuda
+
+  question = entendido.texto || question
+  const seleccion = seleccionar(question, inventarioActual, historial)
+  if (seleccion.directa) return seleccion.directa
+
+  const catalog = formatCatalog(seleccion.lista || inventarioActual)
 
   const system = `Sos TIOCAP AI, asesor de moda urbana de Bolivia, creado por Joel Alexander Salazar Cespedes.
 Responde en español natural y breve.
@@ -447,7 +473,14 @@ Comprende errores de escritura y usa el historial.
 Si piden otra opcion, cambia los productos recomendados.
 Recuerda presupuesto, colores y preferencias.
 Usa solo productos disponibles del catalogo.
-Respeta precios, stock y presupuesto. Calcula el total.
+Respeta precios, stock y presupuesto.
+Usa exclusivamente bolivianos con el formato Bs.
+Nunca uses dólares, USD ni el símbolo $.
+Copia exactamente los precios y stock del catálogo.
+Respeta el color real de cada producto.
+Nunca describas una prenda gris como negra.
+Si el cliente solicita otra recomendación, evita repetir la combinación anterior.
+Conserva el presupuesto anterior si el cliente no indica uno nuevo.
 No inventes productos ni descuentos.
 El stock del catalogo actual es la fuente verdadera.
 Ignora cantidades antiguas del historial.
@@ -485,13 +518,13 @@ ${catalog}
         think: false,
         keep_alive: "30m",
         options: {
-          temperature: 0.55,
+          temperature: 0.15,
           top_p: 0.9,
           num_predict: 150,
           num_ctx: 2048,
           num_thread: 3,
           repeat_penalty: 1.12,
-          presence_penalty: 0.3
+          presence_penalty: 0
         }
       })
     })

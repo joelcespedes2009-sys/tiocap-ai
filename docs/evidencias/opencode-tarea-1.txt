@@ -1,0 +1,62 @@
+[0m
+> build · deepseek-v4.1-flash-free
+[0m
+[0m→ [0mRead src/services/ollama.js
+[0m→ [0mRead src/components/AIChat.vue
+[0m→ [0mRead src/services/inventory.js
+[0m✱ [0mGrep "seleccionar|entenderTienda|leerPedidoTienda|avance|/ollama"[90m in . · 14 matches[0m
+[0m✱ [0mGlob "{vite.config.*,package.json,src/**/*.{js,vue}}"[90m 9 matches[0m
+[0m→ [0mRead vite.config.js
+[0m→ [0mRead deploy/nginx.conf
+[0m→ [0mRead src/data/products.js[90m [limit=40][0m
+Revisión (sin modificar archivos):
+
+## 1. Integración con Ollama
+- La conexión usa el proxy `/ollama/api/chat` (`ollama.js:473`), correctamente configurado en desarrollo (`vite.config.js:15-24`) y en nginx (`deploy/nginx.conf:19-28`) con streaming sin buffering.
+- El streaming NDJSON (`leerEnVivo`, `ollama.js:357-399`) maneja bien fragmentos partidos entre chunks, `done`, `done_reason: length` y cancelación.
+- Problema: no hay timeout de petición (solo cancelación manual). Si Ollama se cuelga, el chat queda bloqueado indefinidamente con el input deshabilitado (`AIChat.vue:173-176`).
+- Cerrar el panel (`AIChat.vue:141`) no aborta la petición en curso; solo `clearChat` lo hace (`AIChat.vue:87-93`).
+- `MODEL` está hardcodeado (`ollama.js:4`), sin variable de entorno ni verificación previa de disponibilidad; el error 404 solo aparece al primer mensaje.
+- `think: false` (`ollama.js:485`) asume una versión de Ollama que lo soporte; conviene validarlo.
+
+## 2. Código de catálogo/errores tipográficos inactivo (problema principal)
+- `seleccionar()` (`ollama.js:282`), `entenderTienda()` (`ollama.js:266`), `leerPedidoTienda()` (`ollama.js:198`) y `sugerirCompra()` (`ollama.js:47`) **nunca se invocan desde `askAI`** (`ollama.js:425-531`).
+- Consecuencias:
+  - No se aplica la corrección de errores de escritura ni la aclaración de ambigüedades.
+  - No se usan las respuestas directas determinísticas ni el avance “`N opciones en el catálogo…`” (`ollama.js:347`, `AIChat.vue:105-108`, `154`).
+  - Todo depende del LLM, aumentando el riesgo de inventar productos/precios pese al prompt.
+- Además, esas funciones usan el catálogo estático `products` (`ollama.js:2`, `95`, `202`), no el inventario en vivo; si se reactivan, mostrarían stock/precios desactualizados. Deben recibir `inventarioActual` como parámetro.
+
+## 3. Manejo de errores
+- `getProducts()` (`inventory.js:1-12`) no distingue fallo de red, HTTP o JSON inválido; `askAI` no lo envuelve (`ollama.js:441`), así que en `AIChat.vue:39-51` cae en el mensaje genérico “Ocurrió un problema…”, sin indicar que falló el inventario.
+- En `askAI` se parsea `response.json()` antes de comprobar `response.ok` (`ollama.js:505-523`): si el proxy devuelve un 502/HTML, el usuario recibe “formato no válido” en vez del error HTTP real.
+- `friendlyError` depende de regex sobre mensajes de texto (`AIChat.vue:39-51`); es frágil. Mejor usar códigos/estados (`status`, `code`).
+- Si Ollama falla a mitad del stream, el texto parcial mostrado en `tiocapAvance` desaparece y solo queda el error; podría conservarse o indicarse.
+- No hay reintento ni degradación elegante (por ejemplo, responder con `seleccionar()` si Ollama no está disponible).
+
+## 4. Historial
+- Buena práctica: `tiocapConsultar` excluye la pregunta actual con `slice(0, -1)` (`AIChat.vue:103-104`), y `askAI` filtra errores y toma los últimos 4 mensajes (`ollama.js:460-467`).
+- Se envía el mensaje de bienvenida como historial en los primeros turnos (`AIChat.vue:28-30`); consume contexto sin aportar información.
+- El historial solo vive en memoria: se pierde al recargar y no hay persistencia; aceptable si es intencional.
+- El historial se agrega con `slice(-8)` en el componente y `slice(-4)` en el servicio: doble límite poco claro; conviene centralizarlo.
+- Al ser texto libre del usuario dentro del prompt, no hay validación adicional; el riesgo principal es que el modelo ignore el catálogo.
+
+## 5. Consulta del inventario actualizado
+- Correcto: `getProducts(signal)` se consulta en cada mensaje con `cache: 'no-store'` (`inventory.js:2-4`) y el catálogo se reconstruye en cada petición (`ollama.js:441-457`).
+- Problemas:
+  - No se valida que la respuesta sea un array ni que cada producto tenga `name`, `category`, `price`, `stock`; un dato incompleto genera `undefined` en el catálogo o un `TypeError` (`ollama.js:352-354`).
+  - `formatCatalog` incluye productos con `stock: 0`; el modelo puede mencionarlos aunque se le indique “solo disponibles”. Conviene filtrarlos o marcarlos explícitamente como agotados.
+  - El catálogo completo se inyecta en el system prompt con `num_ctx: 2048` (`ollama.js:491`); al crecer el inventario o la conversación, el catálogo puede truncarse y producir respuestas incorrectas. Conviene filtrar productos relevantes por consulta o aumentar `num_ctx`.
+  - El inventario se consulta antes de comprobar saludos/respuestas directas (`ollama.js:430-441`), lo que hace que un saludo falle si el backend de productos está caído.
+
+## 6. Seguridad / despliegue
+- nginx expone **todo** `/ollama/` hacia Ollama (`deploy/nginx.conf:19-28`), incluidas rutas administrativas (`pull`, `delete`, `create`, etc.). Conviene limitar a `POST /ollama/api/chat` y añadir rate limiting si el servidor es público.
+- El contenido de productos se inserta en el prompt; si el inventario es administrable, podría contener texto malicioso. No es crítico si solo lo controla el admin.
+
+## Recomendaciones priorizadas
+1. Integrar `entenderTienda`/`seleccionar` en `askAI` usando el inventario en vivo, y mantener las funciones determinísticas como respaldo cuando Ollama falle.
+2. Añadir `AbortController`/timeout en la petición a Ollama y abortar al cerrar el panel; ofrecer botón de detener.
+3. Reordenar `askAI`: comprobar `response.ok` antes de parsear, leer errores como texto/JSON seguro y mapear errores con códigos.
+4. Validar y normalizar la respuesta de `getProducts`, filtrar `stock > 0` para el prompt y mapear errores de inventario en `friendlyError`.
+5. Reducir el catálogo enviado por consulta o subir `num_ctx`; excluir el mensaje de bienvenida del historial y unificar el límite de turnos.
+6. Restringir el proxy nginx a `/ollama/api/chat`, y hacer `MODEL` configurable por entorno.

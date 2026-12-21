@@ -1,0 +1,882 @@
+[0m
+> build · deepseek-v4.1-flash-free
+[0m
+[0m✱ [0mGlob "**/ollama.js"[90m 1 match[0m
+[0m
+[0m$ [0mls -la && cat deploy/nginx.conf && cat vite.config.js
+total 124
+drwxr-xr-x 12 joel joel  4096 dic 21 10:26 .
+drwxr-xr-x  4 joel joel  4096 dic 19 17:04 ..
+drwxr-xr-x  2 joel joel  4096 dic 21 10:21 backend
+drwxr-xr-x  2 joel joel  4096 dic 21 10:24 deploy
+drwxr-xr-x  4 joel joel  4096 dic 21 10:26 dist
+drwxr-xr-x  3 joel joel  4096 dic 21 10:30 docs
+drwxr-xr-x  2 joel joel  4096 dic 19 17:06 evidencias
+drwxr-xr-x  8 joel joel  4096 dic 21 10:29 .git
+-rw-r--r--  1 joel joel   121 dic 21 10:25 .gitignore
+-rw-r--r--  1 joel joel   377 dic 19 17:08 index.html
+-rw-r--r--  1 joel joel 12288 dic 21 10:25 Modelfile
+drwxr-xr-x 24 joel joel  4096 dic 19 17:07 node_modules
+-rw-r--r--  1 joel joel   348 dic 19 17:07 package.json
+-rw-r--r--  1 joel joel 38420 dic 19 17:07 package-lock.json
+drwxr-xr-x  3 joel joel  4096 dic 19 17:06 public
+-rw-r--r--  1 joel joel  4099 dic 21 10:25 README.md
+drwxr-xr-x  6 joel joel  4096 dic 21 09:41 src
+-rw-r--r--  1 joel joel   644 dic 21 10:25 vite.config.js
+drwxr-xr-x  2 joel joel  4096 dic 19 17:04 .vscode
+server {
+    listen 8080;
+    server_name _;
+
+    root /var/www/tiocap-ai;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3001/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_read_timeout 30s;
+    }
+
+    location /ollama/ {
+        proxy_pass http://127.0.0.1:11434/;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1:11434;
+        proxy_set_header Origin "";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+}
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+
+export default defineConfig({
+  plugins: [vue()],
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true,
+        rewrite: path => path.replace(/^\/api/, '')
+      },
+      '/ollama': {
+        target: 'http://127.0.0.1:11434',
+        changeOrigin: true,
+        rewrite: path => path.replace(/^\/ollama/, ''),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.removeHeader('origin')
+          })
+        }
+      }
+    }
+  }
+})
+[0m
+[0m$ [0mls -la backend src src/services src/components 2>/dev/null; cat package.json; cat README.md
+backend:
+total 40
+drwxr-xr-x  2 joel joel  4096 dic 21 10:21 .
+drwxr-xr-x 12 joel joel  4096 dic 21 10:26 ..
+-rw-r--r--  1 joel joel  3942 dic 21 10:17 products.json
+-rw-r--r--  1 joel joel   616 dic 21 10:22 server.log
+-rw-r--r--  1 joel joel  5158 dic 21 10:18 server.py
+-rw-r--r--  1 joel joel 16384 dic 21 10:21 tiocap.db
+
+src:
+total 60
+drwxr-xr-x  6 joel joel  4096 dic 21 09:41 .
+drwxr-xr-x 12 joel joel  4096 dic 21 10:26 ..
+-rw-r--r--  1 joel joel 11562 dic 21 10:19 App.vue
+drwxr-xr-x  2 joel joel  4096 dic 19 17:04 assets
+drwxr-xr-x  2 joel joel  4096 dic 21 09:16 components
+drwxr-xr-x  2 joel joel  4096 dic 21 09:52 data
+-rw-r--r--  1 joel joel   111 dic 19 17:04 main.js
+drwxr-xr-x  2 joel joel  4096 dic 21 10:19 services
+-rw-r--r--  1 joel joel 18195 dic 21 09:41 style.css
+
+src/components:
+total 32
+drwxr-xr-x 2 joel joel 4096 dic 21 09:16 .
+drwxr-xr-x 6 joel joel 4096 dic 21 09:41 ..
+-rw-r--r-- 1 joel joel 9374 dic 21 10:01 AIChat.vue
+-rw-r--r-- 1 joel joel 5593 dic 19 17:24 AIChat.vue.bak
+-rw-r--r-- 1 joel joel  847 dic 19 17:04 HelloWorld.vue
+
+src/services:
+total 40
+drwxr-xr-x 2 joel joel  4096 dic 21 10:19 .
+drwxr-xr-x 6 joel joel  4096 dic 21 09:41 ..
+-rw-r--r-- 1 joel joel   729 dic 21 10:19 inventory.js
+-rw-r--r-- 1 joel joel 26726 dic 21 10:19 ollama.js
+{
+  "name": "tiocap-ai",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.12"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.1.4",
+    "vite": "^5.4.10"
+  }
+}
+# TIOCAP AI
+
+## Tienda inteligente de moda urbana
+
+Proyecto final de Diseño Web II - UPDS 2026.
+
+**Estudiante:** Joel Alexander Salazar Céspedes
+
+**Carrera:** Ingeniería de Sistemas
+
+**Docente:** Ing. Jared Lopez L.
+
+**Ubicación:** Santa Cruz, Bolivia
+
+## Descripción
+
+TIOCAP AI es una aplicación web de comercio electrónico
+orientada a la venta de gorras, poleras, pantalones y
+sudaderas, con un asistente de inteligencia artificial
+ejecutado localmente mediante Ollama.
+
+## Funcionalidades
+
+- Catálogo de 18 productos.
+- Búsqueda y filtros por categorías.
+- Diseño adaptable a dispositivos móviles.
+- Modo claro y oscuro.
+- Carrito de compras.
+- Registro de compras simuladas.
+- Control dinámico de existencias.
+- Persistencia de datos mediante SQLite.
+- Asistente inteligente con memoria conversacional.
+- Recomendaciones según presupuesto, color y estilo.
+- Consulta del inventario actualizado mediante IA.
+- Modelo personalizado de Ollama.
+
+## Tecnologías utilizadas
+
+| Tecnología | Función |
+|---|---|
+| Vue 3 | Interfaz de usuario |
+| Vite | Desarrollo y compilación |
+| JavaScript | Lógica de aplicación |
+| CSS | Diseño visual |
+| Python 3 | Backend REST |
+| SQLite | Base de datos |
+| Ollama | Inteligencia artificial local |
+| Qwen 3.5 0.8B | Modelo base |
+| Nginx | Servidor web y proxy inverso |
+| Git y GitHub | Control de versiones |
+
+## Arquitectura
+
+Vue.js se comunica con el backend Python mediante una API
+REST. El backend administra el inventario y las ventas
+en SQLite.
+
+El asistente consulta el catálogo actualizado y lo
+proporciona al modelo local de Ollama para generar
+respuestas contextualizadas.
+
+## Requisitos
+
+- Node.js 18 o superior.
+- npm.
+- Python 3.
+- Ollama.
+- Git.
+- Nginx para el despliegue de producción.
+
+## Instalación
+
+Clonar el repositorio:
+
+    git clone https://github.com/joelcespedes2009-sys/tiocap-ai.git
+    cd tiocap-ai
+
+Instalar dependencias:
+
+    npm ci
+
+Iniciar Ollama si el servicio no está activo:
+
+    ollama serve
+
+En otra terminal, descargar el modelo base:
+
+    ollama pull qwen3.5:0.8b
+
+Crear el modelo personalizado:
+
+    ollama create tiocap-joel:latest -f Modelfile
+
+Verificar los modelos:
+
+    ollama list
+
+## Ejecutar el backend
+
+Desde la carpeta del proyecto:
+
+    python3 backend/server.py
+
+La base de datos se genera automáticamente con el
+catálogo inicial de 18 productos.
+
+API disponible en:
+
+    http://127.0.0.1:3001
+
+## Ejecutar el frontend
+
+En otra terminal:
+
+    npm run dev
+
+Abrir:
+
+    http://localhost:5173
+
+## Despliegue con Nginx
+
+Compilar el proyecto:
+
+    npm run build
+
+Crear el directorio de publicación:
+
+    sudo mkdir -p /var/www/tiocap-ai
+
+Copiar los archivos compilados:
+
+    sudo cp -a dist/. /var/www/tiocap-ai/
+
+Instalar la configuración de Nginx:
+
+    sudo cp deploy/nginx.conf /etc/nginx/sites-available/tiocap-ai
+
+    sudo ln -sf /etc/nginx/sites-available/tiocap-ai /etc/nginx/sites-enabled/tiocap-ai
+
+    sudo nginx -t
+
+    sudo systemctl reload nginx
+
+Mantener activos el backend Python y Ollama.
+
+Acceder a:
+
+    http://localhost:8080
+
+## Endpoints del backend
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | /api/health | Estado del servicio |
+| GET | /api/products | Inventario actualizado |
+| POST | /api/checkout | Registro de compra |
+| POST | /ollama/api/chat | Consulta a la IA |
+
+Las rutas anteriores corresponden al acceso mediante
+los proxies de Vite o Nginx.
+
+## Modelo de inteligencia artificial
+
+Modelo base: qwen3.5:0.8b
+
+Modelo personalizado: tiocap-joel:latest
+
+El modelo funciona localmente, sin depender de servicios
+externos de inteligencia artificial para las consultas
+de los clientes.
+
+## Prueba funcional
+
+1. Consultar a la IA el stock de NY Classic Black.
+2. Agregar dos unidades al carrito.
+3. Finalizar y confirmar la compra.
+4. Verificar la disminución del stock.
+5. Consultar nuevamente a la IA.
+6. Actualizar la página y comprobar la persistencia.
+
+## Alcance
+
+Proyecto académico. Las compras son simuladas y no
+procesan pagos bancarios reales.
+
+## Autor
+
+Joel Alexander Salazar Céspedes
+
+Universidad Privada Domingo Savio - 2026.
+[0m
+[0m✱ [0mGrep "ollama|/api|api/chat|11434|3001"[90m 24 matches[0m
+[0m
+[0m$ [0mgrep -n "fetch\|/ollama\|/api" src/services/ollama.js; sed -n '455,510p' src/services/ollama.js; cat src/services/inventory.js; sed -n '1,180p' backend/server.py
+473:    response = await fetch('/ollama/api/chat', {
+Para comprar, indica que use el carrito y Finalizar compra.
+Catalogo: Nombre|Categoria|Color|Bs|Stock
+${catalog}
+`
+
+  const contexto = historial
+    .filter(m => !m.error && m.text &&
+      ['user', 'assistant'].includes(m.role))
+    .slice(-4)
+    .map(m => ({
+      role: m.role,
+      content: m.text
+    }))
+
+  const prompt = question
+
+  let response
+  try {
+    response = await fetch('/ollama/api/chat', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [
+          { role: 'system', content: system },
+          ...contexto,
+          { role: 'user', content: prompt }
+        ],
+        stream,
+        think: false,
+        keep_alive: "30m",
+        options: {
+          temperature: 0.55,
+          top_p: 0.9,
+          num_predict: 150,
+          num_ctx: 2048,
+          num_thread: 3,
+          repeat_penalty: 1.12,
+          presence_penalty: 0.3
+        }
+      })
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    const networkError = new Error('No se pudo conectar con Ollama. Verifica que el servicio esté activo e intenta de nuevo.')
+    networkError.name = 'NetworkError'
+    throw networkError
+  }
+
+  let data
+  if (stream && response.ok && response.body?.getReader) {
+    data = await leerEnVivo(response, onText, signal, inicio)
+  } else {
+    try {
+      data = await response.json()
+export async function getProducts(signal) {
+  const response = await fetch('/api/products', {
+    cache: 'no-store',
+    signal
+  })
+
+  if (!response.ok) {
+    throw new Error('No se pudo consultar el inventario')
+  }
+
+  return await response.json()
+}
+
+export async function checkout(items) {
+  const response = await fetch('/api/checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      items: items.map(item => ({
+        id: item.id,
+        quantity: item.quantity
+      }))
+    })
+  })
+
+  const data = await response.json()
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'No se pudo registrar la compra')
+  }
+
+  return data
+}
+import json
+import sqlite3
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = Path(__file__).resolve().parent
+DB = BASE / "tiocap.db"
+
+def connect():
+    db = sqlite3.connect(DB, timeout=10)
+    db.row_factory = sqlite3.Row
+    return db
+
+def initialize():
+    with connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS products (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                stock INTEGER NOT NULL CHECK(stock >= 0),
+                color TEXT,
+                image TEXT,
+                sizes TEXT
+            )
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS sales (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                items TEXT NOT NULL,
+                total INTEGER NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        products = json.loads(
+            (BASE / "products.json").read_text()
+        )
+
+        for p in products:
+            db.execute("""
+                INSERT OR IGNORE INTO products
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                p["id"], p["name"], p["category"],
+                p["price"], p["stock"], p["color"],
+                p["image"], json.dumps(p.get("sizes", []))
+            ))
+
+def get_products(db):
+    result = []
+    for row in db.execute("SELECT * FROM products ORDER BY id"):
+        p = dict(row)
+        p["sizes"] = json.loads(p["sizes"])
+        result.append(p)
+    return result
+
+class Handler(BaseHTTPRequestHandler):
+
+    def reply(self, data, status=200):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        with connect() as db:
+            if self.path == "/products":
+                return self.reply(get_products(db))
+
+            if self.path == "/health":
+                return self.reply({"status": "ok"})
+
+        self.reply({"error": "Ruta no encontrada"}, 404)
+
+    def do_POST(self):
+        if self.path != "/checkout":
+            return self.reply({"error": "Ruta no encontrada"}, 404)
+
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 65536:
+                raise ValueError("Solicitud inválida")
+
+            data = json.loads(self.rfile.read(length))
+            items = data["items"]
+
+            if not isinstance(items, list) or not items:
+                raise ValueError("El carrito está vacío")
+
+            quantities = {}
+
+            for item in items:
+                pid = item["id"]
+                qty = item["quantity"]
+
+                if type(pid) is not int or type(qty) is not int or qty <= 0:
+                    raise ValueError("Cantidad inválida")
+
+                quantities[pid] = quantities.get(pid, 0) + qty
+
+            total = 0
+            purchased = []
+
+            with connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+
+                for pid, qty in quantities.items():
+                    product = db.execute(
+                        "SELECT * FROM products WHERE id = ?",
+                        (pid,)
+                    ).fetchone()
+
+                    if not product:
+                        raise ValueError("Producto inexistente")
+
+                    if product["stock"] < qty:
+                        raise ValueError(
+                            "Stock insuficiente: " + product["name"]
+                        )
+
+                    db.execute(
+                        "UPDATE products SET stock = stock - ? WHERE id = ?",
+                        (qty, pid)
+                    )
+
+                    total += product["price"] * qty
+
+                    purchased.append({
+                        "id": pid,
+                        "name": product["name"],
+                        "quantity": qty,
+                        "price": product["price"]
+                    })
+
+                sale = db.execute(
+                    "INSERT INTO sales (items, total) VALUES (?, ?)",
+                    (json.dumps(purchased), total)
+                )
+
+                sale_id = sale.lastrowid
+                products = get_products(db)
+
+            self.reply({
+                "success": True,
+                "sale_id": sale_id,
+                "total": total,
+                "products": products
+            })
+
+        except (ValueError, KeyError, TypeError) as e:
+            self.reply({"error": str(e)}, 400)
+
+        except Exception:
+            self.reply({"error": "Error al registrar la compra"}, 500)
+
+if __name__ == "__main__":
+    initialize()
+    print("TIOCAP API activa en puerto 3001", flush=True)
+    ThreadingHTTPServer(
+        ("127.0.0.1", 3001), Handler
+    ).serve_forever()
+[0m
+[0m$ [0mgrep -rn "bypass" node_modules/vite/dist/node/chunks/ | head -20
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:43614:    // PATCH: bypass the callback for better perf when fullPath hit the ignored file list 
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61843:        if (opts.bypass) {
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61844:          const bypassResult = opts.bypass(req, res, opts);
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61845:          if (typeof bypassResult === "string") {
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61846:            req.url = bypassResult;
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61847:            debug$4?.(`bypass: ${req.url} -> ${bypassResult}`);
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61849:          } else if (bypassResult === false) {
+node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:61850:            debug$4?.(`bypass: ${req.url} -> 404`);
+[0m
+[0m$ [0msed -n '61825,61875p' node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js
+if (opts.ws || opts.target?.toString().startsWith("ws:") || opts.target?.toString().startsWith("wss:")) {
+            if (opts.rewrite) {
+              req.url = opts.rewrite(url);
+            }
+            debug$4?.(`${req.url} -> ws ${opts.target}`);
+            proxy.ws(req, socket, head);
+            return;
+          }
+        }
+      }
+    });
+  }
+  return function viteProxyMiddleware(req, res, next) {
+    const url = req.url;
+    for (const context in proxies) {
+      if (doesProxyContextMatchUrl(context, url)) {
+        const [proxy, opts] = proxies[context];
+        const options2 = {};
+        if (opts.bypass) {
+          const bypassResult = opts.bypass(req, res, opts);
+          if (typeof bypassResult === "string") {
+            req.url = bypassResult;
+            debug$4?.(`bypass: ${req.url} -> ${bypassResult}`);
+            return next();
+          } else if (bypassResult === false) {
+            debug$4?.(`bypass: ${req.url} -> 404`);
+            res.statusCode = 404;
+            return res.end();
+          }
+        }
+        debug$4?.(`${req.url} -> ${opts.target || opts.forward}`);
+        if (opts.rewrite) {
+          req.url = opts.rewrite(req.url);
+        }
+        proxy.web(req, res, options2);
+        return;
+      }
+    }
+    next();
+  };
+}
+function doesProxyContextMatchUrl(context, url) {
+  return context[0] === "^" && new RegExp(context).test(url) || url.startsWith(context);
+}
+
+const debug$3 = createDebugger("vite:html-fallback");
+function htmlFallbackMiddleware(root, spaFallback, fsUtils = commonFsUtils) {
+  return function viteHtmlFallbackMiddleware(req, res, next) {
+    if (
+      // Only accept GET or HEAD
+      req.method !== "GET" && req.method !== "HEAD" || // Exclude default favicon requests
+[0m
+[0m$ [0mgrep -n "configureServer" node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js | head -20
+19288:    configureServer(_server) {
+20301:    configureServer(server) {
+36612:    configureServer(_server) {
+38701:    configureServer(_server) {
+47731:    configureServer(_server) {
+63336:  for (const hook of config.getSortedPluginHooks("configureServer")) {
+64234:    configureServer(_server) {
+[0m
+[0m$ [0msed -n '63315,63355p' node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js
+mod.lastHMRInvalidationReceived = true;
+      config.logger.info(
+        colors$1.yellow(`hmr invalidate `) + colors$1.dim(path2) + (message ? ` ${message}` : ""),
+        { timestamp: true }
+      );
+      const file = getShortName(mod.file, config.root);
+      updateModules(
+        file,
+        [...mod.importers],
+        mod.lastHMRTimestamp,
+        server,
+        true
+      );
+    }
+  });
+  if (!middlewareMode && httpServer) {
+    httpServer.once("listening", () => {
+      serverConfig.port = httpServer.address().port;
+    });
+  }
+  const postHooks = [];
+  for (const hook of config.getSortedPluginHooks("configureServer")) {
+    postHooks.push(await hook(reflexServer));
+  }
+  if (process.env.DEBUG) {
+    middlewares.use(timeMiddleware(root));
+  }
+  middlewares.use(rejectInvalidRequestMiddleware());
+  const { cors } = serverConfig;
+  if (cors !== false) {
+    middlewares.use(
+      corsMiddleware(
+        typeof cors === "boolean" ? {} : cors ?? { origin: defaultAllowedOrigins }
+      )
+    );
+  }
+  const { allowedHosts } = serverConfig;
+  if (allowedHosts !== true && !serverConfig.https) {
+    middlewares.use(hostCheckMiddleware(config, false));
+  }
+  middlewares.use(cachedTransformMiddleware(server));
+[0m
+[0m← [0mEdit deploy/nginx.conf
+Index: /home/joel/proyectos/vue/tiocap-ai/deploy/nginx.conf
+===================================================================
+--- /home/joel/proyectos/vue/tiocap-ai/deploy/nginx.conf
++++ /home/joel/proyectos/vue/tiocap-ai/deploy/nginx.conf
+@@ -15,15 +15,23 @@
+         proxy_set_header Host $host;
+         proxy_read_timeout 30s;
+     }
+ 
+-    location /ollama/ {
+-        proxy_pass http://127.0.0.1:11434/;
++    location = /ollama/api/chat {
++        limit_except POST {
++            deny all;
++        }
++
++        proxy_pass http://127.0.0.1:11434/api/chat;
+         proxy_http_version 1.1;
+         proxy_set_header Host 127.0.0.1:11434;
+         proxy_set_header Origin "";
+         proxy_connect_timeout 10s;
+         proxy_read_timeout 300s;
+         proxy_send_timeout 300s;
+         proxy_buffering off;
+     }
++
++    location ^~ /ollama {
++        return 403;
++    }
+ }
+
+[0m
+[0m← [0mEdit vite.config.js
+Index: /home/joel/proyectos/vue/tiocap-ai/vite.config.js
+===================================================================
+--- /home/joel/proyectos/vue/tiocap-ai/vite.config.js
++++ /home/joel/proyectos/vue/tiocap-ai/vite.config.js
+@@ -1,9 +1,30 @@
+ import { defineConfig } from 'vite'
+ import vue from '@vitejs/plugin-vue'
+ 
++const ollamaProxyGuard = {
++  name: 'ollama-proxy-guard',
++  configureServer(server) {
++    server.middlewares.use((req, res, next) => {
++      const pathname = (req.url || '').split('?')[0]
++
++      if (pathname !== '/ollama' && !pathname.startsWith('/ollama/')) {
++        return next()
++      }
++
++      if (req.method === 'POST' && pathname === '/ollama/api/chat') {
++        return next()
++      }
++
++      res.statusCode = 403
++      res.setHeader('Content-Type', 'application/json; charset=utf-8')
++      res.end(JSON.stringify({ error: 'Ruta no permitida' }))
++    })
++  }
++}
++
+ export default defineConfig({
+-  plugins: [vue()],
++  plugins: [vue(), ollamaProxyGuard],
+   server: {
+     host: '0.0.0.0',
+     port: 5173,
+     proxy: {
+@@ -11,9 +32,9 @@
+         target: 'http://127.0.0.1:3001',
+         changeOrigin: true,
+         rewrite: path => path.replace(/^\/api/, '')
+       },
+-      '/ollama': {
++      '^/ollama/api/chat$': {
+         target: 'http://127.0.0.1:11434',
+         changeOrigin: true,
+         rewrite: path => path.replace(/^\/ollama/, ''),
+         configure: (proxy) => {
+
+[0m
+[0m$ [0mcommand -v nginx || true; git diff -- deploy/nginx.conf vite.config.js
+diff --git a/deploy/nginx.conf b/deploy/nginx.conf
+index 0397a17..f0c4448 100644
+--- a/deploy/nginx.conf
++++ b/deploy/nginx.conf
+@@ -16,8 +16,12 @@ server {
+         proxy_read_timeout 30s;
+     }
+ 
+-    location /ollama/ {
+-        proxy_pass http://127.0.0.1:11434/;
++    location = /ollama/api/chat {
++        limit_except POST {
++            deny all;
++        }
++
++        proxy_pass http://127.0.0.1:11434/api/chat;
+         proxy_http_version 1.1;
+         proxy_set_header Host 127.0.0.1:11434;
+         proxy_set_header Origin "";
+@@ -26,4 +30,8 @@ server {
+         proxy_send_timeout 300s;
+         proxy_buffering off;
+     }
++
++    location ^~ /ollama {
++        return 403;
++    }
+ }
+diff --git a/vite.config.js b/vite.config.js
+index d692e30..5c55709 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -1,8 +1,29 @@
+ import { defineConfig } from 'vite'
+ import vue from '@vitejs/plugin-vue'
+ 
++const ollamaProxyGuard = {
++  name: 'ollama-proxy-guard',
++  configureServer(server) {
++    server.middlewares.use((req, res, next) => {
++      const pathname = (req.url || '').split('?')[0]
++
++      if (pathname !== '/ollama' && !pathname.startsWith('/ollama/')) {
++        return next()
++      }
++
++      if (req.method === 'POST' && pathname === '/ollama/api/chat') {
++        return next()
++      }
++
++      res.statusCode = 403
++      res.setHeader('Content-Type', 'application/json; charset=utf-8')
++      res.end(JSON.stringify({ error: 'Ruta no permitida' }))
++    })
++  }
++}
++
+ export default defineConfig({
+-  plugins: [vue()],
++  plugins: [vue(), ollamaProxyGuard],
+   server: {
+     host: '0.0.0.0',
+     port: 5173,
+@@ -12,7 +33,7 @@ export default defineConfig({
+         changeOrigin: true,
+         rewrite: path => path.replace(/^\/api/, '')
+       },
+-      '/ollama': {
++      '^/ollama/api/chat$': {
+         target: 'http://127.0.0.1:11434',
+         changeOrigin: true,
+         rewrite: path => path.replace(/^\/ollama/, ''),
+[0m
+[0m$ [0mnpm run build
+> tiocap-ai@0.0.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 1731 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.48 kB │ gzip:  0.31 kB
+dist/assets/index-DTiJ4--s.css  16.35 kB │ gzip:  3.95 kB
+dist/assets/index-C8OithxE.js   98.59 kB │ gzip: 37.37 kB
+✓ built in 11.71s
+[0m
+[93m[1m! [0mpermission requested: external_directory (/tmp/*); auto-rejecting
+[0m✗ [0m(npm run dev -- --port 5199 --strictPort >/tmp/tiocap-vite.log 2>&1 & echo $! >/tmp/tiocap-vite.pid); sleep 3; for spec in "GET /ollama/api/tags" "POST /ollama/api/delete" "GET /ollama/api/chat" "POST /ollama/api/chat" "GET /api/products"; do set -- $spec; code=$(curl -s -o /tmp/tiocap-body -w '%{http_code}' -X "$1" --max-time 5 "http://127.0.0.1:5199$2" ${1/GET/} 2>/dev/null); printf '%-24s -> %s %s\n' "$spec" "$code" "$(head -c 90 /tmp/tiocap-body)"; done; kill $(cat /tmp/tiocap-vite.pid) 2>/dev/null; sleep 1 failed
+[91m[1mError: [0mThe user rejected permission to use this specific tool call.

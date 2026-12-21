@@ -1,0 +1,10 @@
+https://github.com/joelcespedes2009-sys/tiocap-ai
+
+TIOCAP AI · Diseño Web II · UPDS
+Joel Alexander Salazar Céspedes
+
+Código fuente de referencia
+https://github.com/joelcespedes2009-sys/tiocap-ai/tree/89738a9f760823e066c329a0cf0435722c1ca223
+
+Para instalar la aplicación en otra máquina, utilizar el Modelfile de este ZIP.
+Los pasos de instalación y las pruebas están en README.md.

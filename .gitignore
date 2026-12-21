@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vscode/
+*.log
+*.bak
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+__pycache__/
+.env
+.env.*
+!.env.example
+.DS_Store
